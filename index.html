@@ -23,7 +23,7 @@
   useRef,
   useCallback
 } = React;
-const APP_VERSION = "15.5";
+const APP_VERSION = "15.6";
 
 // ─── DATA ─────────────────────────────────────────────────────────────────────
 const WORKOUTS = {
@@ -225,6 +225,12 @@ const PROG = {
 // 11 = off-season ceiling · 9 = off-season baseline · 7 = judo-season baseline.
 // Hammer curls ride along on every A/B day outside the count (corrective protocol).
 // Season-7 Day A alternates its finisher automatically: farmer one day, hang+plank the next.
+const TIER_NAMES = {
+  '7': "GRENADIER",
+  '8': "TEMPLAR",
+  '9': "JUSTAERIN",
+  '11': "CATACHAN"
+};
 const TIERS = {
   '11': {
     A: ["glute-a","kb-swing","sumo-dl","pullups","row","pushups","bss","farmer","hang","plank-a"],
@@ -234,14 +240,20 @@ const TIERS = {
     A: ["glute-a","kb-swing","sumo-dl","pullups","row","farmer","hang","plank-a","bss"],
     B: ["glute-b","bench","goblet","arnold","face-pull","woodchop","pallof","plank","oh-tri-ext"]
   },
+  '8': {
+    // True bridge tier: full core work, BSS + plank, and one rotating grip/carry finisher.
+    A: ["glute-a","kb-swing","sumo-dl","pullups","row","bss","plank-a"],
+    B: ["glute-b","bench","goblet","arnold","face-pull","woodchop","pallof","plank"]
+  },
   '7': {
     A: ["glute-a","kb-swing","sumo-dl","pullups","row"],
     B: ["glute-b","bench","goblet","face-pull","woodchop","pallof","plank"]
   }
 };
-// Per-tier set reductions (in-season fatigue management: fewer sets, same intensity)
+// Per-tier set reductions (fatigue/time management: fewer sets, same rep prescription)
 const TIER_SETS = {
   '9': { 'pullups': 4 },
+  '8': { 'pullups': 4 },
   '7': { 'sumo-dl': 3, 'pullups': 3, 'pull-bw': 3, 'bench': 3, 'goblet': 3 }
 };
 // Legacy short-mode lists — only used to resume an in-flight session logged before v14
@@ -264,13 +276,16 @@ function getTierList(wid, tier, sessions) {
     ids = WORKOUTS[wid].exercises.map(e => e.id);
   } else {
     ids = [...(TIERS[tier] && TIERS[tier][wid] ? TIERS[tier][wid] : TIERS['9'][wid])];
-    // Season-7 Day A rotating finisher.
-    // Only tier-7 sessions participate: 9/11 days always include farmer, so
-    // consulting them would bias the rotation. No tier-7 history → farmer first.
-    if (wid === "A" && tier === '7') {
-      const last7A = [...sessions].filter(s => s.wid === "A" && s.tier === '7' && s.entries).sort((x, y) => new Date(y.date) - new Date(x.date))[0];
-      const didFarmer = last7A && last7A.entries['farmer'] && last7A.entries['farmer'].done;
-      ids = ids.concat(didFarmer ? ["hang", "plank-a"] : ["farmer"]);
+    // Light/bridge Day A rotating finisher.
+    // Grenadier (7): farmer OR hang+plank. Templar (8): plank is already core,
+    // so rotate only farmer vs hang. Each tier consults only its own history.
+    if (wid === "A" && (tier === '7' || tier === '8')) {
+      const lastTierA = [...sessions]
+        .filter(s => s.wid === "A" && String(s.tier) === String(tier) && s.entries)
+        .sort((x, y) => new Date(y.date) - new Date(x.date))[0];
+      const didFarmer = lastTierA && lastTierA.entries['farmer'] && lastTierA.entries['farmer'].done;
+      if (tier === '7') ids = ids.concat(didFarmer ? ["hang", "plank-a"] : ["farmer"]);
+      else ids = ids.concat(didFarmer ? ["hang"] : ["farmer"]);
     }
     // Pull-up graduation: assist reached 0 → bodyweight reps
     if (CFG.pullupsBW) ids = ids.map(id => id === "pullups" ? "pull-bw" : id);
@@ -506,6 +521,7 @@ const PHASE_POLICIES = {
 
 const TIER_POLICY = {
   '7':  { minCleanRequired: 2 },
+  '8':  { minCleanRequired: 2 },
   '9':  { minCleanRequired: 2 },
   '11': { minCleanRequired: 1 }
 };
@@ -522,7 +538,7 @@ function progressionContext(tier = null, d = new Date()) {
     seasonName: season.name,
     tier: selectedTier,
     cleanRequired: Math.max(phase.cleanRequired, tmod.minCleanRequired),
-    label: `${phase.name} · TIER ${selectedTier}`
+    label: `${phase.name} · ${TIER_NAMES[selectedTier] || `TIER ${selectedTier}`}`
   };
 }
 
@@ -1997,7 +2013,7 @@ function HomeView({
       fontWeight: 700,
       marginRight: 4
     }
-  }, "SESSION TIER"), ['11', '9', '7'].map(m => /*#__PURE__*/React.createElement("div", {
+  }, "SESSION TIER"), ['7', '8', '9', '11'].map(m => /*#__PURE__*/React.createElement("div", {
     key: m,
     onClick: () => onSetTier(m),
     style: {
@@ -2016,7 +2032,18 @@ function HomeView({
       fontFamily: sans,
       position: "relative"
     }
-  }, m, seasonAt().tier === m && /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 9,
+      letterSpacing: 0.8,
+      whiteSpace: "nowrap"
+    }
+  }, TIER_NAMES[m]), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11,
+      marginTop: 1
+    }
+  }, m), seasonAt().tier === m && /*#__PURE__*/React.createElement("span", {
     style: {
       position: "absolute",
       top: 3,
@@ -2743,11 +2770,11 @@ function GymTracker() {
       const season = seasonAt();
       const tierState = await DB.get("lobo-gym-tier-state");
       if (tierState && tierState.seasonId === season.id &&
-          ['11', '9', '7'].includes(String(tierState.tier))) {
+          ['11', '9', '8', '7'].includes(String(tierState.tier))) {
         setTierState(String(tierState.tier));
       } else {
         // New season: start from its suggested tier. The user can still choose
-        // Tier 7/9/11 on any day without changing the training phase.
+        // Grenadier/Templar/Justaerin/Catachan on any day without changing the training phase.
         const seasonTier = String(season.tier);
         setTierState(seasonTier);
         DB.set("lobo-gym-tier", seasonTier);
