@@ -23,7 +23,7 @@
   useRef,
   useCallback
 } = React;
-const APP_VERSION = "15.6";
+const APP_VERSION = "15.6.1";
 
 // ─── DATA ─────────────────────────────────────────────────────────────────────
 const WORKOUTS = {
@@ -241,8 +241,10 @@ const TIERS = {
     B: ["glute-b","bench","goblet","arnold","face-pull","woodchop","pallof","plank","oh-tri-ext"]
   },
   '8': {
-    // True bridge tier: full core work, BSS + plank, and one rotating grip/carry finisher.
-    A: ["glute-a","kb-swing","sumo-dl","pullups","row","bss","plank-a"],
+    // True bridge tier. A restores full compound sets + BSS while keeping the
+    // Grenadier finisher pattern; B restores bench volume + Arnold, while
+    // Goblet stays at 3 sets until Justaerin.
+    A: ["glute-a","kb-swing","sumo-dl","pullups","row","bss"],
     B: ["glute-b","bench","goblet","arnold","face-pull","woodchop","pallof","plank"]
   },
   '7': {
@@ -253,7 +255,7 @@ const TIERS = {
 // Per-tier set reductions (fatigue/time management: fewer sets, same rep prescription)
 const TIER_SETS = {
   '9': { 'pullups': 4 },
-  '8': { 'pullups': 4 },
+  '8': { 'pullups': 4, 'goblet': 3 },
   '7': { 'sumo-dl': 3, 'pullups': 3, 'pull-bw': 3, 'bench': 3, 'goblet': 3 }
 };
 // Legacy short-mode lists — only used to resume an in-flight session logged before v14
@@ -277,15 +279,15 @@ function getTierList(wid, tier, sessions) {
   } else {
     ids = [...(TIERS[tier] && TIERS[tier][wid] ? TIERS[tier][wid] : TIERS['9'][wid])];
     // Light/bridge Day A rotating finisher.
-    // Grenadier (7): farmer OR hang+plank. Templar (8): plank is already core,
-    // so rotate only farmer vs hang. Each tier consults only its own history.
+    // Grenadier and Templar both alternate farmer vs hang+plank. Templar's
+    // extra work comes from restored compound sets + BSS, not a finisher jump.
+    // Each tier consults only its own history.
     if (wid === "A" && (tier === '7' || tier === '8')) {
       const lastTierA = [...sessions]
         .filter(s => s.wid === "A" && String(s.tier) === String(tier) && s.entries)
         .sort((x, y) => new Date(y.date) - new Date(x.date))[0];
       const didFarmer = lastTierA && lastTierA.entries['farmer'] && lastTierA.entries['farmer'].done;
-      if (tier === '7') ids = ids.concat(didFarmer ? ["hang", "plank-a"] : ["farmer"]);
-      else ids = ids.concat(didFarmer ? ["hang"] : ["farmer"]);
+      ids = ids.concat(didFarmer ? ["hang", "plank-a"] : ["farmer"]);
     }
     // Pull-up graduation: assist reached 0 → bodyweight reps
     if (CFG.pullupsBW) ids = ids.map(id => id === "pullups" ? "pull-bw" : id);
